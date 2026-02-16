@@ -332,12 +332,119 @@
           }
         }
       },
+      "haplotype_calling": {
+        "title": "Haplotype / Star Allele Calling options",
+        "type": "object",
+        "fa_icon": "fas fa-dna",
+        "description": "Options for star allele and haplotype calling.",
+        "properties": {
+          "haplotype_caller": {
+            "type": "string",
+            "fa_icon": "fas fa-dna",
+            "description": "Which haplotype caller to run. Options: stargazer, aldy, stellarpgx.",
+            "enum": ["stargazer", "aldy", "stellarpgx"]
+          },
+          "stargazer_target_gene": {
+            "type": "string",
+            "fa_icon": "fas fa-dna",
+            "description": "Target gene for Stargazer (e.g. CYP2D6)."
+          },
+          "stargazer_data_dir": {
+            "type": "string",
+            "exists": true,
+            "format": "directory-path",
+            "fa_icon": "fas fa-folder-open",
+            "description": "Path to Stargazer data directory."
+          },
+          "aldy_target_genes": {
+            "type": "string",
+            "fa_icon": "fas fa-dna",
+            "description": "Comma-separated list of target genes for Aldy (e.g. CYP2D6,CYP2C19)."
+          },
+          "stellarpgx_target_gene": {
+            "type": "string",
+            "default": "CYP2D6",
+            "fa_icon": "fas fa-dna",
+            "description": "Target gene for StellarPGx."
+          }
+        }
+      },
       "cnv_calling": {
         "title": "CNV Calling options",
         "type": "object",
         "fa_icon": "fas fa-user-cog",
         "description": "Options used to call CNVs.",
-        "properties": {}
+        "properties": {
+          "cnv_caller": {
+            "type": "string",
+            "fa_icon": "fas fa-dna",
+            "description": "Which CNV caller(s) to run. Options: cnvkit, cyrius, both.",
+            "enum": ["cnvkit", "cyrius", "both"]
+          },
+          "cnvkit_reference": {
+            "type": "string",
+            "exists": true,
+            "format": "file-path",
+            "fa_icon": "fas fa-file",
+            "description": "Path to CNVkit reference (PON) .cnn file."
+          },
+          "cyrius_genome_build": {
+            "type": "string",
+            "default": "38",
+            "enum": ["37", "38"],
+            "fa_icon": "fas fa-dna",
+            "description": "Genome build for Cyrius CYP2D6 calling."
+          }
+        }
+      },
+      "hla_calling": {
+        "title": "HLA Calling options",
+        "type": "object",
+        "fa_icon": "fas fa-dna",
+        "description": "Options for HLA typing.",
+        "properties": {
+          "hla_caller": {
+            "type": "string",
+            "fa_icon": "fas fa-dna",
+            "description": "Which HLA caller to run. Options: optitype (class I), hlahd (class I+II), t1k (class I+II+KIR), all.",
+            "enum": ["optitype", "hlahd", "t1k", "all"]
+          },
+          "hlahd_gene_split_file": {
+            "type": "string",
+            "exists": true,
+            "format": "file-path",
+            "fa_icon": "fas fa-file",
+            "description": "Path to HLA-HD gene split file."
+          },
+          "hlahd_dict_dir": {
+            "type": "string",
+            "exists": true,
+            "format": "directory-path",
+            "fa_icon": "fas fa-folder-open",
+            "description": "Path to HLA-HD dictionary directory."
+          },
+          "hlahd_freq_data": {
+            "type": "string",
+            "exists": true,
+            "format": "directory-path",
+            "fa_icon": "fas fa-folder-open",
+            "description": "Path to HLA-HD frequency data directory."
+          },
+          "t1k_reference": {
+            "type": "string",
+            "exists": true,
+            "format": "file-path",
+            "fa_icon": "fas fa-file",
+            "description": "Path to T1K reference index file (.fa, built with t1k-build.pl from IPD-IMGT/HLA)."
+          },
+          "t1k_preset": {
+            "type": "string",
+            "fa_icon": "fas fa-cog",
+            "description": "T1K preset mode. Use hla-wgs for DNA (WGS/WES) or hla for RNA-seq.",
+            "enum": ["hla-wgs", "hla"],
+            "default": "hla-wgs"
+          }
+        }
       },
       "pharmcat_annotation": {
         "title": "Pharmcat annotation options",
@@ -542,7 +649,13 @@
         "$ref": "#/$defs/variant_calling_options"
       },
       {
+        "$ref": "#/$defs/haplotype_calling"
+      },
+      {
         "$ref": "#/$defs/cnv_calling"
+      },
+      {
+        "$ref": "#/$defs/hla_calling"
       },
       {
         "$ref": "#/$defs/pharmcat_annotation"

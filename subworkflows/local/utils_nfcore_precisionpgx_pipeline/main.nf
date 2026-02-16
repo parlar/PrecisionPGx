@@ -132,9 +132,12 @@ workflow PIPELINE_INITIALISATION {
 
 
     //
-    // Validate PharmCAT inputs (resource dir / build / optional bed)
+    // Validate feature-specific inputs
     //
     validatePharmcatParams()
+    validateCnvCallerParams()
+    validateHlaCallerParams()
+    validateHaplotypeCallerParams()
 
     emit:
     reads     = ch_samplesheet_by_type.fastq
@@ -271,6 +274,47 @@ def validatePharmcatParams() {
     if (params.pharmcat_positions_vcf) {
         def v = file(params.pharmcat_positions_vcf)
         if (!v.exists()) error "Pharmcat positions vcf file does not exist: ${params.pharmcat_positions_vcf}"
+    }
+}
+
+def validateCnvCallerParams() {
+    if (params.cnv_caller) {
+        def valid = ['cnvkit', 'cyrius', 'both']
+        if (!valid.contains(params.cnv_caller)) {
+            error "Invalid cnv_caller value '${params.cnv_caller}'. Must be one of: ${valid.join(', ')}"
+        }
+    }
+}
+
+def validateHlaCallerParams() {
+    if (params.hla_caller) {
+        def valid = ['optitype', 'hlahd', 't1k', 'all']
+        if (!valid.contains(params.hla_caller)) {
+            error "Invalid hla_caller value '${params.hla_caller}'. Must be one of: ${valid.join(', ')}"
+        }
+        if (params.hla_caller in ['hlahd', 'all']) {
+            if (!params.hlahd_gene_split_file) error "HLA-HD requires --hlahd_gene_split_file"
+            if (!params.hlahd_dict_dir)        error "HLA-HD requires --hlahd_dict_dir"
+            if (!params.hlahd_freq_data)       error "HLA-HD requires --hlahd_freq_data"
+        }
+        if (params.hla_caller in ['t1k', 'all']) {
+            if (!params.t1k_reference) error "T1K requires --t1k_reference (built with t1k-build.pl)"
+        }
+    }
+}
+
+def validateHaplotypeCallerParams() {
+    if (params.haplotype_caller) {
+        def valid = ['stargazer', 'aldy', 'stellarpgx']
+        if (!valid.contains(params.haplotype_caller)) {
+            error "Invalid haplotype_caller value '${params.haplotype_caller}'. Must be one of: ${valid.join(', ')}"
+        }
+        if (params.haplotype_caller == 'stargazer' && !params.stargazer_data_dir) {
+            error "Stargazer requires --stargazer_data_dir"
+        }
+        if (params.haplotype_caller == 'aldy' && !params.aldy_target_genes) {
+            error "Aldy requires --aldy_target_genes"
+        }
     }
 }
 

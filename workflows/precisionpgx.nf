@@ -39,6 +39,10 @@ include { ALIGN                                              } from '../subworkf
 include { PREPARE_REFERENCES                                 } from '../subworkflows/local/prepare_references'
 include { QC_BAM                                             } from '../subworkflows/local/qc_bam'
 include { VARIANT_CALLING                                    } from '../subworkflows/local/variant_calling'
+include { HAPLOTYPE_CALLING                                  } from '../subworkflows/local/haplotype_calling'
+include { CNV_CALLING                                        } from '../subworkflows/local/cnv_calling'
+include { HLA_CALLING                                        } from '../subworkflows/local/hla_calling'
+include { PHARMCAT                                           } from '../subworkflows/local/pharmcat'
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     RUN MAIN WORKFLOW
@@ -192,6 +196,7 @@ workflow PRECISIONPGX {
         ch_sentieon_emit_gvcf
     )
     .set { ch_haplotypes }
+    ch_versions = ch_versions.mix(VARIANT_CALLING.out.versions)
 
 
 /*
@@ -200,7 +205,13 @@ workflow PRECISIONPGX {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-// TODO
+    HAPLOTYPE_CALLING (
+        ch_mapped.genome_bam_bai,
+        ch_haplotypes.vcf,
+        ch_genome_fasta,
+        ch_genome_fai,
+    )
+    ch_versions = ch_versions.mix(HAPLOTYPE_CALLING.out.versions)
 
 
 /*
@@ -209,7 +220,13 @@ workflow PRECISIONPGX {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-// TODO
+    CNV_CALLING (
+        ch_mapped.genome_bam_bai,
+        ch_genome_fasta,
+        ch_genome_fai,
+        ch_target_bed,
+    )
+    ch_versions = ch_versions.mix(CNV_CALLING.out.versions)
 
 
 /*
@@ -218,7 +235,11 @@ workflow PRECISIONPGX {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-// TODO
+    HLA_CALLING (
+        ch_mapped.genome_bam_bai,
+        ch_input_fastqs,
+    )
+    ch_versions = ch_versions.mix(HLA_CALLING.out.versions)
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -226,7 +247,30 @@ workflow PRECISIONPGX {
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
-// TODO
+    ch_pharmcat_positions_vcf     = params.pharmcat_positions_vcf
+                                    ? Channel.fromPath(params.pharmcat_positions_vcf).collect()
+                                    : Channel.value([])
+    ch_pharmcat_positions_vcf_tbi = params.pharmcat_positions_vcf
+                                    ? Channel.fromPath(params.pharmcat_positions_vcf + '.tbi').collect()
+                                    : Channel.value([])
+
+    // Collect PGx tool outputs per sample for PharmCAT outside calls
+    ch_pgx_calls = Channel.empty()
+        .mix(
+            HAPLOTYPE_CALLING.out.aldy_genotype,
+            HAPLOTYPE_CALLING.out.stargazer_genotype,
+            HAPLOTYPE_CALLING.out.stellarpgx_calls,
+            CNV_CALLING.out.cyrius_genotype,
+        )
+        .groupTuple()
+
+    PHARMCAT (
+        ch_haplotypes.vcf,
+        ch_pharmcat_positions_vcf,
+        ch_pharmcat_positions_vcf_tbi,
+        ch_pgx_calls,
+    )
+    ch_versions = ch_versions.mix(PHARMCAT.out.versions)
 
 
 

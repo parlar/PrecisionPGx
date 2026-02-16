@@ -1,0 +1,234 @@
+PrecisionPGx Pipeline - Change Log
+====================================
+Date: 2026-02-16
+
+1. subworkflows/local/variant_calling.nf
+   - Added DeepVariant VCF and VCF index outputs to the emit block (previously missing entirely)
+   - Added unified `vcf` and `vcf_tbi` emit channels that mix output from whichever caller
+     is active (Sentieon, GATK4, or DeepVariant). This allows downstream processes to consume
+     variant calls without needing to know which caller was selected.
+   - Added ch_versions collection from all three callers (SENTIEON_HAPLOTYPER, GATK4_HAPLOTYPECALLER,
+     DEEPVARIANT_RUNDEEPVARIANT) and emitted as `versions` channel. Previously ch_versions was
+     created but never populated or emitted.
+   - Removed stale commented-out AGGREGATE_VCFS code block that referenced non-existent channels
+     (ch_freebayes_vcf, ch_bcftools_vcf)
+   - Cleaned up inconsistent whitespace and formatting
+
+2. workflows/precisionpgx.nf
+   - Added `ch_versions = ch_versions.mix(VARIANT_CALLING.out.versions)` after the VARIANT_CALLING
+     invocation so that variant caller tool versions are included in the MultiQC software versions
+     report
+
+3. conf/modules/qc_bam.config
+   - Fixed bug on line 49: changed `meta2.id` to `meta.id` in the CHROMOGRAPH_COV ext.prefix
+     configuration. `meta2` is not a valid variable in this context and would have caused a
+     runtime error when CHROMOGRAPH_COV runs.
+
+4. subworkflows/local/prepare_references.nf
+   - Removed misleading TODO comment ("Update this to get the sizes from the fai file") on line 36.
+     The GET_CHROM_SIZES module already correctly extracts chromosome sizes from the FAI file
+     using `cut -f 1,2 $fai`, so the TODO was inaccurate.
+
+--- Feature Additions (2026-02-16) ---
+
+5. NEW: PharmCAT Integration
+   - modules/local/pharmcat/pipeline/main.nf: New local module wrapping `pharmcat_pipeline`
+     command. Takes VCF input, produces JSON/HTML reports and phenotype TSV. Uses
+     pgkb/pharmcat:3.1.1 container. Includes stub block for dry-run testing.
+   - subworkflows/local/pharmcat.nf: New subworkflow orchestrating PharmCAT execution.
+     Emits json_report, html_report, phenotype_tsv, match_json, and versions channels.
+   - conf/modules/pharmcat.config: Module config with ext.when gated on params.pharmcat,
+     publishes to ${outdir}/pharmcat.
+
+6. NEW: CNV Calling (Cyrius + CNVkit scaffold)
+   - modules/local/cyrius/main.nf: New local module for CYP2D6-specific CNV calling via
+     Cyrius star_caller.py. Creates manifest file inline, supports genome build 37/38.
+     Uses biocontainers/cyrius:1.1.1 container.
+   - subworkflows/local/cnv_calling.nf: New subworkflow with Cyrius active and CNVkit
+     scaffolded (commented, pending `nf-core modules install cnvkit/batch`). Emits
+     unified cnv_calls channel plus tool-specific outputs.
+   - conf/modules/cnv_calling.config: Module config with ext.when gated on params.cnv_caller
+     supporting 'cnvkit', 'cyrius', or 'both'. Publishes to ${outdir}/cnv_calling.
+
+7. NEW: Haplotype / Star Allele Calling (Stargazer, Aldy, StellarPGx)
+   - modules/local/stargazer/main.nf: New local module for Stargazer star allele calling.
+     Takes BAM + VCF + reference + data directory. Supports configurable target gene.
+   - modules/local/aldy/main.nf: New local module for Aldy genotyping. Processes one gene
+     at a time; the subworkflow scatters across a comma-separated gene list using combine().
+     Uses biocontainers/aldy:4.6 container.
+   - modules/local/stellarpgx/main.nf: New local module for StellarPGx CYP2D6 star allele
+     calling. Wraps the Python entry point directly rather than running as sub-pipeline.
+   - subworkflows/local/haplotype_calling.nf: New subworkflow invoking all three callers.
+     Aldy fans out per gene via ch_bam_bai.combine(ch_aldy_genes). Emits unified
+     star_allele_calls channel plus tool-specific outputs.
+   - conf/modules/haplotype_calling.config: Module config with ext.when gated on
+     params.haplotype_caller. One caller active at a time (stargazer|aldy|stellarpgx).
+     Publishes to ${outdir}/haplotype_calling.
+
+8. NEW: HLA Calling (HLA-HD + OptiType scaffold)
+   - modules/local/hlahd/main.nf: New local module for HLA-HD typing (class I + II).
+     Requires FASTQ input plus gene_split_file, dict_dir, and freq_data references.
+     Uses kazukiyoshida/hlahd:1.7.0 container.
+   - subworkflows/local/hla_calling.nf: New subworkflow with HLA-HD active and OptiType
+     scaffolded (commented, pending `nf-core modules install optitype`). Takes both
+     ch_bam_bai (for OptiType) and ch_reads (for HLA-HD). Emits unified hla_types channel.
+   - conf/modules/hla_calling.config: Module config with ext.when gated on params.hla_caller
+     supporting 'optitype', 'hlahd', or 'both'. Publishes to ${outdir}/hla_calling.
+
+9. workflows/precisionpgx.nf (main workflow integration)
+   - Added imports for HAPLOTYPE_CALLING, CNV_CALLING, HLA_CALLING, and PHARMCAT subworkflows
+   - Replaced all four TODO placeholder sections with actual subworkflow invocations:
+     * HAPLOTYPE_CALLING: receives BAM/BAI + VCF from variant calling + reference
+     * CNV_CALLING: receives BAM/BAI + reference + target BED
+     * HLA_CALLING: receives BAM/BAI + original FASTQs (for HLA-HD)
+     * PHARMCAT: receives unified VCF from variant calling + PharmCAT positions VCF
+   - All four subworkflow versions are mixed into ch_versions for MultiQC reporting
+
+10. nextflow.config
+    - Added 15 new parameters for the four features:
+      * Haplotype calling: haplotype_caller, stargazer_target_gene, stargazer_data_dir,
+        aldy_target_genes, stellarpgx_target_gene
+      * CNV calling: cnv_caller, cnvkit_reference, cyrius_genome_build
+      * HLA calling: hla_caller, hlahd_gene_split_file, hlahd_dict_dir, hlahd_freq_data
+    - Replaced TODO comments in CNV/HLA sections with actual parameters
+    - Fixed "Phamrcat" comment to "PharmCAT"
+    - Added 4 new includeConfig entries for the new module configs
+
+11. nextflow_schema.json
+    - Added new $defs section: haplotype_calling (5 properties)
+    - Populated existing empty cnv_calling section (3 properties)
+    - Added new $defs section: hla_calling (4 properties)
+    - Updated allOf array with references to haplotype_calling and hla_calling sections
+
+12. subworkflows/local/utils_nfcore_precisionpgx_pipeline/main.nf
+    - Added 3 new validation functions: validateCnvCallerParams(),
+      validateHlaCallerParams(), validateHaplotypeCallerParams()
+    - Each validates allowed parameter values and checks required dependencies
+      (e.g., HLA-HD requires gene_split_file, dict_dir, freq_data)
+    - Added validation calls in PIPELINE_INITIALISATION workflow
+
+13. conf/lund.config
+    - Replaced TODO placeholders with null defaults for haplotype_caller, cnv_caller,
+      hla_caller
+    - Fixed "Phamrcat" comment to "PharmCAT"
+
+14. conf/test.config
+    - Added null defaults for haplotype_caller, cnv_caller, hla_caller, pharmcat to
+      ensure new features are disabled in minimal test runs
+
+--- Test Configurations (2026-02-16) ---
+
+15. NEW: conf/test_pgx_stub.config
+    - Stub test profile enabling all 4 PGx features simultaneously
+    - Designed for use with `-stub` flag to validate channel wiring without running tools
+    - Enables PharmCAT, Cyrius CNV calling, Aldy haplotype calling (CYP2D6,CYP2C19),
+      and HLA-HD HLA calling with placeholder reference paths
+    - Skips heavy QC tools (fastp, qualimap)
+    - Usage: `nextflow run main.nf -profile test_pgx_stub,docker -stub --outdir <OUTDIR>`
+
+16. NEW: conf/test_pharmcat.config
+    - Dedicated test profile for PharmCAT annotation feature
+    - Enables PharmCAT with bundled resource directory and positions VCF
+    - Disables all other PGx features (haplotype_caller, cnv_caller, hla_caller = null)
+    - Usage: `nextflow run main.nf -profile test_pharmcat,<docker/singularity> --outdir <OUTDIR>`
+
+17. NEW: conf/test_cnv.config
+    - Dedicated test profile for CNV calling feature
+    - Enables Cyrius CNV caller with GRCh37 genome build
+    - Disables all other PGx features
+    - Usage: `nextflow run main.nf -profile test_cnv,<docker/singularity> --outdir <OUTDIR>`
+
+18. nextflow.config (test profile registration)
+    - Added 3 new profiles: test_pgx_stub, test_pharmcat, test_cnv
+    - Each profile loads its corresponding config file from conf/
+
+--- PharmCAT Outside Calls Integration (2026-02-16) ---
+
+19. NEW: modules/local/create_outside_calls/main.nf
+    - New local module that aggregates PGx tool outputs into a PharmCAT outside calls TSV
+    - Parses output formats from Aldy (.aldy), Stargazer (_genotype.txt),
+      StellarPGx (.stellarpgx.txt), and Cyrius (.tsv)
+    - Produces a single outside.tsv per sample in PharmCAT outside calls format
+      (tab-separated: gene, diplotype)
+    - Priority ordering: Aldy → Stargazer → StellarPGx → Cyrius (later overrides
+      earlier for same gene, so Cyrius CYP2D6 calls win over generic callers)
+    - Includes stub block for dry-run testing
+
+20. modules/local/pharmcat/pipeline/main.nf (updated)
+    - Changed input from `tuple val(meta), path(vcf)` to
+      `tuple val(meta), path(vcf), path(outside_calls)` to accept optional
+      outside calls TSV per sample
+    - Added conditional `-po ${outside_calls}` flag to pharmcat_pipeline command
+    - When outside_calls is empty ([]), the flag is omitted (backward compatible)
+
+21. subworkflows/local/pharmcat.nf (updated)
+    - Added include for CREATE_OUTSIDE_CALLS module
+    - Added `ch_pgx_calls` to take: block for grouped PGx tool outputs per sample
+    - CREATE_OUTSIDE_CALLS runs inside the subworkflow, producing outside calls TSV
+    - VCF is joined with outside calls via join(remainder: true); samples without
+      PGx tool outputs get empty [] for outside_calls
+    - New emit: outside_calls channel
+    - When no PGx tools are active, ch_pgx_calls is empty, CREATE_OUTSIDE_CALLS
+      never runs, and PharmCAT works identically to before
+
+22. workflows/precisionpgx.nf (updated)
+    - Added ch_pgx_calls channel that collects outputs from HAPLOTYPE_CALLING
+      (aldy_genotype, stargazer_genotype, stellarpgx_calls) and CNV_CALLING
+      (cyrius_genotype) using mix() + groupTuple()
+    - Passes ch_pgx_calls as 4th argument to PHARMCAT subworkflow
+
+23. conf/modules/pharmcat.config (updated)
+    - Added config entry for CREATE_OUTSIDE_CALLS process
+    - ext.when gated on params.pharmcat AND (params.haplotype_caller OR params.cnv_caller)
+
+--- HLA Callers: OptiType + T1K (2026-02-16) ---
+
+24. NEW: modules/local/optitype/main.nf
+    - Local OptiType module for HLA class I typing from BAM input
+    - Uses biocontainers/optitype:1.3.5 container
+    - Replaces the scaffolded nf-core module dependency (no longer needs
+      `nf-core modules install optitype`)
+    - Outputs HLA type TSV + coverage plot PDF
+    - Includes stub block for dry-run testing
+
+25. NEW: modules/local/t1k/main.nf
+    - Local T1K module for HLA class I+II (and optionally KIR) typing
+    - Uses biocontainers/t1k:1.0.9 container (bioconda package)
+    - Takes FASTQ input + pre-built T1K reference index
+    - Supports --preset hla-wgs (DNA, default) and hla (RNA-seq)
+    - Outputs genotype TSV, allele TSV, and allele VCF
+    - Includes stub block for dry-run testing
+
+26. subworkflows/local/hla_calling.nf (updated)
+    - Added OptiType (local module) and T1K includes
+    - Removed commented-out nf-core OptiType scaffold
+    - All three callers now active: OptiType (BAM), HLA-HD (FASTQ), T1K (FASTQ)
+    - Unified hla_types channel mixes output from all three callers
+    - Updated emit block with optitype_hla, t1k_genotype channels
+
+27. conf/modules/hla_calling.config (updated)
+    - Uncommented OptiType ext.when config
+    - Added T1K ext.when config
+    - Changed 'both' to 'all' for the multi-tool option
+    - hla_caller now supports: optitype, hlahd, t1k, all
+
+28. nextflow.config (updated)
+    - Added t1k_reference and t1k_preset parameters
+    - Changed hla_caller comment from 'optitype, hlahd, both' to 'optitype, hlahd, t1k, all'
+
+29. nextflow_schema.json (updated)
+    - Added t1k_reference (file-path) and t1k_preset (enum) to hla_calling section
+    - Updated hla_caller enum to include 't1k' and 'all' (replaced 'both')
+
+30. subworkflows/local/utils_nfcore_precisionpgx_pipeline/main.nf (updated)
+    - Updated validateHlaCallerParams() to accept 't1k' and 'all'
+    - Added T1K reference validation (requires --t1k_reference)
+
+31. README.md (updated)
+    - Updated pipeline step 6 to list all three HLA callers
+    - Updated PGx parameters table with new hla_caller values
+    - Added OptiType and T1K citations
+
+--- Pending (requires network/nf-core CLI) ---
+
+- Run `nf-core modules install cnvkit/batch` to enable CNVkit in CNV_CALLING subworkflow

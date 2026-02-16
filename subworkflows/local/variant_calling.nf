@@ -20,18 +20,16 @@ workflow VARIANT_CALLING {
     main:
         ch_versions = Channel.empty()
 
-
-        bam_bai_ch.combine(ch_intervals).set {ch_haplotyping_input }
+        bam_bai_ch.combine(ch_intervals).set { ch_haplotyping_input }
 
         // Sentieon haplotyping
         ch_sentieon_hp_input = ch_haplotyping_input.map { meta, bam, bai, intervals ->
             return [ meta, bam, bai, intervals, [] ]
         }
 
-
-        SENTIEON_HAPLOTYPER ( 
-            ch_sentieon_hp_input, 
-            ch_ref_fasta, 
+        SENTIEON_HAPLOTYPER (
+            ch_sentieon_hp_input,
+            ch_ref_fasta,
             ch_ref_fasta_index,
             [[],[]],
             [[],[]],
@@ -39,14 +37,16 @@ workflow VARIANT_CALLING {
             val_sentieon_emit_gvcf
         )
 
-        ch_sentieon_vcf        = Channel.empty().mix(SENTIEON_HAPLOTYPER.out.vcf, SENTIEON_HAPLOTYPER.out.gvcf )
-        ch_sentieon_vcf_tbi    = Channel.empty().mix(SENTIEON_HAPLOTYPER.out.vcf_tbi, SENTIEON_HAPLOTYPER.out.gvcf_tbi )
-        
+        ch_sentieon_vcf     = Channel.empty().mix(SENTIEON_HAPLOTYPER.out.vcf, SENTIEON_HAPLOTYPER.out.gvcf)
+        ch_sentieon_vcf_tbi = Channel.empty().mix(SENTIEON_HAPLOTYPER.out.vcf_tbi, SENTIEON_HAPLOTYPER.out.gvcf_tbi)
+        ch_versions         = ch_versions.mix(SENTIEON_HAPLOTYPER.out.versions)
+
         // GATK haplotyping
         ch_gatk_hp_input = ch_haplotyping_input.map { meta, bam, bai, intervals ->
-                return [ meta, bam, bai, intervals, [] ]
-            }
-        GATK4_HAPLOTYPECALLER ( 
+            return [ meta, bam, bai, intervals, [] ]
+        }
+
+        GATK4_HAPLOTYPECALLER (
             ch_gatk_hp_input,
             ch_ref_fasta,
             ch_ref_fasta_index,
@@ -54,9 +54,9 @@ workflow VARIANT_CALLING {
             [[],[]],
             [[],[]],
         )
+        ch_versions = ch_versions.mix(GATK4_HAPLOTYPECALLER.out.versions)
 
-
-        // DEEP VARIANT
+        // DeepVariant
         ch_deepvariant_input = bam_bai_ch.map { meta, bam, bai -> return [ meta, bam, bai, [] ] }
         DEEPVARIANT_RUNDEEPVARIANT (
             ch_deepvariant_input,
@@ -65,25 +65,28 @@ workflow VARIANT_CALLING {
             [[],[]],
             [[],[]],
         )
+        ch_versions = ch_versions.mix(DEEPVARIANT_RUNDEEPVARIANT.out.versions)
 
-
-
-        // Aggregate all callers to one VCF
-        // ch_vcf = Channel.empty().mix(
-        //         ch_sentieon_vcf.decomposed_normalized_vcfs, 
-        //         ch_gatk_vcf.decomposed_normalized_vcfs, 
-        //         ch_freebayes_vcf.decomposed_normalized_vcfs, 
-        //         ch_bcftools_vcf.decomposed_normalized_vcfs
-        //     ).groupTuple(by: [0,1])
-
-        // AGGREGATE_VCFS ( ch_vcf )
-        // ch_versions = ch_versions.mix(AGGREGATE_VCFS.out.versions)
-
-
+        // Unified VCF output: collects output from whichever caller was active
+        ch_vcf = Channel.empty().mix(
+            ch_sentieon_vcf,
+            GATK4_HAPLOTYPECALLER.out.vcf,
+            DEEPVARIANT_RUNDEEPVARIANT.out.vcf,
+        )
+        ch_vcf_tbi = Channel.empty().mix(
+            ch_sentieon_vcf_tbi,
+            GATK4_HAPLOTYPECALLER.out.tbi,
+            DEEPVARIANT_RUNDEEPVARIANT.out.vcf_tbi,
+        )
 
     emit:
-        sentieon_vcf        = ch_sentieon_vcf
-        sentieon_vcf_tbi    = ch_sentieon_vcf_tbi
-        gatk_vcf            = GATK4_HAPLOTYPECALLER.out.vcf
-        gatk_vcf_tbi        = GATK4_HAPLOTYPECALLER.out.tbi
+        vcf                 = ch_vcf                                    // channel: [ val(meta), path(vcf) ] - unified output from active caller
+        vcf_tbi             = ch_vcf_tbi                                // channel: [ val(meta), path(tbi) ] - unified index from active caller
+        sentieon_vcf        = ch_sentieon_vcf                           // channel: [ val(meta), path(vcf) ]
+        sentieon_vcf_tbi    = ch_sentieon_vcf_tbi                       // channel: [ val(meta), path(tbi) ]
+        gatk_vcf            = GATK4_HAPLOTYPECALLER.out.vcf             // channel: [ val(meta), path(vcf) ]
+        gatk_vcf_tbi        = GATK4_HAPLOTYPECALLER.out.tbi             // channel: [ val(meta), path(tbi) ]
+        deepvariant_vcf     = DEEPVARIANT_RUNDEEPVARIANT.out.vcf        // channel: [ val(meta), path(vcf) ]
+        deepvariant_vcf_tbi = DEEPVARIANT_RUNDEEPVARIANT.out.vcf_tbi    // channel: [ val(meta), path(tbi) ]
+        versions            = ch_versions                               // channel: [ path(versions.yml) ]
 }

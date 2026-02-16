@@ -33,8 +33,7 @@ workflow PREPARE_REFERENCES {
         ch_sentieonbwa   = Channel.empty()
 
         // Genome indices
-        // TODO: Update this  to get the sizes from the fai file.
-        SAMTOOLS_FAIDX_GENOME(ch_genome_fasta, [[],[]], false) 
+        SAMTOOLS_FAIDX_GENOME(ch_genome_fasta, [[],[]], false)
         GATK_SD(ch_genome_fasta)
         ch_fai  = Channel.empty().mix(ch_genome_fai, SAMTOOLS_FAIDX_GENOME.out.fai).collect()
         ch_dict = Channel.empty().mix(ch_genome_dictionary, GATK_SD.out.dict).collect()
